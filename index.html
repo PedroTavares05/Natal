@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Feliz Natal</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(180deg, #03050d 0%, #080c16 100%);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #dce8ff;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      touch-action: none;
+    }
+    .msg {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      text-align: center;
+      padding: 0 20px;
+      pointer-events: none;
+      text-shadow: 0 0 14px rgba(255, 220, 130, 0.55);
+    }
+    .msg h1 {
+      font-size: clamp(15px, 4.2vw, 20px);
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      color: #fff3d1;
+    }
+    .msg p {
+      margin-top: 6px;
+      font-size: clamp(11px, 3vw, 13px);
+      color: rgba(185, 210, 240, 0.72);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <!-- MUDE A MENSAGEM AQUI -->
+  <div class="msg">
+    <h1>Feliz Natal Maah ✨</h1>
+    <p>Fiz essa árvore pensando em você❤️</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { alpha: false });
+
+    const COLS = 58;
+    const ROWS = 62;
+    const SIZE = COLS * ROWS;
+
+    const SHADE = ".:~=+*xv#%@Q0";
+    const TRUNK_CHARS = "H[]I:=";
+    const MOON_ART = [
+      "    )))",
+      "   )))",
+      "  @))",
+      "  @))",
+      "  @))",
+      " @))",
+      "~))))))",
+    ];
+
+    const chars = new Array(SIZE);
+    const rgbR = new Float32Array(SIZE);
+    const rgbG = new Float32Array(SIZE);
+    const rgbB = new Float32Array(SIZE);
+    const glowR = new Float32Array(SIZE);
+    const glowG = new Float32Array(SIZE);
+    const glowB = new Float32Array(SIZE);
+    const zBuf = new Float32Array(SIZE);
+
+    const glowC = document.createElement("canvas");
+    glowC.width = COLS;
+    glowC.height = ROWS;
+    const glowCtx = glowC.getContext("2d");
+    const glowImg = glowCtx.createImageData(COLS, ROWS);
+
+    const blur1 = document.createElement("canvas");
+    blur1.width = Math.max(8, COLS >> 1);
+    blur1.height = Math.max(8, ROWS >> 1);
+    const blur1Ctx = blur1.getContext("2d");
+
+    const blur2 = document.createElement("canvas");
+    blur2.width = Math.max(6, COLS >> 2);
+    blur2.height = Math.max(6, ROWS >> 2);
+    const blur2Ctx = blur2.getContext("2d");
+
+    let seed = 42;
+    function rand() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    const leaves = [];
+    const tiers = 8.0;
+    for (let i = 0; i < 5400; i++) {
+      const h = 1.0 - Math.sqrt(rand());
+      const tierWave = 0.76 + 0.30 * (1.0 - ((h * tiers) % 1.0));
+      const maxR = 1.24 * (1.0 - h * 0.94) * tierWave;
+      const ang = rand() * Math.PI * 2;
+      const rad = maxR * (0.45 + 0.55 * Math.sqrt(rand()));
+      const sag = -0.10 * (rad / (maxR + 1e-5));
+      const edge = rad / (maxR + 1e-5);
+      let fresh = Math.max(0, Math.min(0.65, (edge - 0.72) * 1.6 + (rand() * 0.35 - 0.15)));
+      if (rand() >= 0.28) fresh = 0;
+      leaves.push({
+        x: rad * Math.cos(ang),
+        y: -1.12 + h * 2.75 + sag,
+        z: rad * Math.sin(ang),
+        fresh,
+      });
+    }
+
+    const palette = [
+      [255, 215, 120],
+      [255, 175, 80],
+      [255, 125, 75],
+      [255, 240, 180],
+    ];
+    const lights = [];
+    const nLights = 68;
+    for (let i = 0; i < nLights; i++) {
+      const lh = 0.05 + (0.87 * i) / (nLights - 1);
+      const lWave = 0.80 + 0.28 * (1.0 - ((lh * tiers) % 1.0));
+      const lRad = 1.28 * (1.0 - lh * 0.94) * lWave + 0.04;
+      const lAng = lh * 19.0 + (rand() * 0.5 - 0.25);
+      lights.push({
+        x: lRad * Math.cos(lAng),
+        y: -1.10 + lh * 2.72,
+        z: lRad * Math.sin(lAng),
+        phase: rand() * Math.PI * 2,
+        freq: 1.8 + rand() * 2.0,
+        col: palette[(rand() * palette.length) | 0],
+      });
+    }
+
+    const trunk = [];
+    for (let i = 0; i < 420; i++) {
+      const ty = -1.66 + rand() * 0.62;
+      const ang = rand() * Math.PI * 2;
+      const rad = 0.14 + rand() * 0.07;
+      trunk.push({
+        x: rad * Math.cos(ang),
+        y: ty,
+        z: rad * Math.sin(ang),
+        ch: TRUNK_CHARS[(rand() * TRUNK_CHARS.length) | 0],
+      });
+    }
+
+    const star = [];
+    for (let i = 0; i < 120; i++) {
+      const u = rand() * 2 - 1;
+      const th = rand() * Math.PI * 2;
+      const r = 0.16 * Math.pow(rand(), 0.7);
+      const rxy = r * Math.sqrt(1 - u * u);
+      star.push({
+        x: rxy * Math.cos(th),
+        y: 1.70 + r * u * 1.15,
+        z: rxy * Math.sin(th),
+      });
+    }
+
+    const ground = [];
+    for (let ix = 0; ix < 30; ix++) {
+      const gx = -4.2 + (8.4 * ix) / 29;
+      for (let iz = 0; iz < 22; iz++) {
+        const gz = -2.4 + (7.6 * iz) / 21;
+        const dist = Math.hypot(gx, gz);
+        ground.push({
+          x: gx,
+          y: -1.66,
+          z: gz,
+          fade: Math.max(0.15, Math.min(1, 1 - dist / 5.2)),
+          warm: Math.exp(-(dist * dist) / 2.2) * 0.45,
+          ch: ((ix + iz) % 3 === 0) ? "~" : "-",
+        });
+      }
+    }
+
+    const sky = [];
+    for (let i = 0; i < 46; i++) {
+      sky.push({
+        r: (rand() * ROWS * 0.56) | 0,
+        c: (rand() * COLS) | 0,
+        phase: rand() * Math.PI * 2,
+        ch: rand() < 0.35 ? "+" : ".",
+      });
+    }
+
+    let W = 0, H = 0, dpr = 1;
+    let cellW = 10, cellH = 14, gridW = 0, gridH = 0, offX = 0, offY = 0;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const availH = H - 72;
+      const availW = W - 12;
+      cellH = Math.min(availH / ROWS, (availW / COLS) / 0.62);
+      cellW = cellH * 0.62;
+      gridW = cellW * COLS;
+      gridH = cellH * ROWS;
+      offX = (W - gridW) * 0.5;
+      offY = Math.max(6, (availH - gridH) * 0.5);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    let dragOffset = 0;
+    let dragVel = 0;
+    let dragging = false;
+    let lastX = 0;
+
+    canvas.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      dragVel = 0;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      dragOffset += dx * 0.01;
+      dragVel = dx * 0.01;
+    });
+    window.addEventListener("pointerup", () => { dragging = false; });
+    window.addEventListener("pointercancel", () => { dragging = false; });
+
+    const CAM_Y = 0.25;
+    const CAM_Z = -4.85;
+    const PITCH = 0.085;
+    const CP = Math.cos(PITCH);
+    const SP = Math.sin(PITCH);
+
+    function projectToGrid(x, y, z) {
+      const ry = y - CAM_Y;
+      const rz = z - CAM_Z;
+      const ry2 = ry * CP + rz * SP;
+      const rz2 = -ry * SP + rz * CP;
+      if (rz2 <= 0.35) return null;
+      const scale = COLS * 1.56;
+      const px = COLS * 0.5 + (x / rz2) * scale;
+      const py = ROWS * 0.51 - (ry2 / rz2) * (scale * (cellW / cellH));
+      return { c: px, r: py, z: rz2 };
+    }
+
+    function putCell(c, r, z, ch, R, G, B, gR, gG, gB) {
+      const ci = c | 0;
+      const ri = r | 0;
+      if (ci < 0 || ci >= COLS || ri < 0 || ri >= ROWS) return;
+      const idx = ri * COLS + ci;
+      if (z < zBuf[idx]) {
+        zBuf[idx] = z;
+        chars[idx] = ch;
+        rgbR[idx] = R; rgbG[idx] = G; rgbB[idx] = B;
+        glowR[idx] = gR; glowG[idx] = gG; glowB[idx] = gB;
+      }
+    }
+
+    function drawStarburst(sx, sy, pulse) {
+      const unit = Math.min(gridW, gridH) / 560;
+      const scale = 0.94 + 0.08 * pulse;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+
+      const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, 88 * unit * scale);
+      grad.addColorStop(0.0, "rgba(255, 248, 215, 0.95)");
+      grad.addColorStop(0.18, "rgba(255, 225, 145, 0.65)");
+      grad.addColorStop(0.5, "rgba(255, 195, 95, 0.22)");
+      grad.addColorStop(1.0, "rgba(255, 180, 70, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 88 * unit * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rayLen = 96 * unit * (0.92 + 0.12 * pulse);
+      const rays = [
+        [1, 0, rayLen, 3.2 * unit, 0.55],
+        [0, 1, rayLen * 1.15, 3.2 * unit, 0.55],
+        [0.7, 0.7, rayLen * 0.58, 1.8 * unit, 0.35],
+        [0.7, -0.7, rayLen * 0.58, 1.8 * unit, 0.35],
+      ];
+      ctx.lineCap = "round";
+      for (const [dx, dy, len, lw, alpha] of rays) {
+        const lg = ctx.createLinearGradient(sx - dx * len, sy - dy * len, sx + dx * len, sy + dy * len);
+        lg.addColorStop(0, "rgba(255,235,180,0)");
+        lg.addColorStop(0.5, `rgba(255,242,195,${alpha})`);
+        lg.addColorStop(1, "rgba(255,235,180,0)");
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = Math.max(1, lw);
+        ctx.beginPath();
+        ctx.moveTo(sx - dx * len, sy - dy * len);
+        ctx.lineTo(sx + dx * len, sy + dy * len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    let t = 0;
+    let prevTime = performance.now();
+
+    function render(now) {
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
+      t += dt;
+
+      if (!dragging) {
+        dragOffset += dragVel;
+        dragVel *= 0.94;
+      }
+
+      chars.fill(" ");
+      zBuf.fill(Infinity);
+      glowR.fill(0); glowG.fill(0); glowB.fill(0);
+
+      for (let i = 0; i < sky.length; i++) {
+        const s = sky[i];
+        const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.4 + s.phase));
+        const idx = s.r * COLS + s.c;
+        chars[idx] = s.ch;
+        rgbR[idx] = 175 * tw; rgbG[idx] = 195 * tw; rgbB[idx] = 235 * tw;
+      }
+
+      const mr0 = 1, mc0 = COLS - 9;
+      for (let dr = 0; dr < MOON_ART.length; dr++) {
+        const line = MOON_ART[dr];
+        for (let dc = 0; dc < line.length; dc++) {
+          const ch = line[dc];
+          if (ch !== " ") {
+            const idx = (mr0 + dr) * COLS + (mc0 + dc);
+            chars[idx] = ch;
+            rgbR[idx] = 185; rgbG[idx] = 205; rgbB[idx] = 235;
+            glowR[idx] = 40; glowG[idx] = 55; glowB[idx] = 85;
+          }
+        }
+      }
+
+      const theta = t * 0.55 + dragOffset;
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+
+      for (let i = 0; i < ground.length; i++) {
+        const g = ground[i];
+        const p = projectToGrid(g.x, g.y, g.z);
+        if (!p) continue;
+        putCell(
+          p.c, p.r, p.z, g.ch,
+          g.fade * 50 + g.warm * 150,
+          g.fade * 95 + g.warm * 115,
+          g.fade * 130 + g.warm * 55,
+          g.warm * 35, g.warm * 28, g.warm * 15
+        );
+      }
+
+      for (let i = 0; i < trunk.length; i++) {
+        const tr = trunk[i];
+        const rx = tr.x * ct - tr.z * st;
+        const rz = tr.x * st + tr.z * ct;
+        const p = projectToGrid(rx, tr.y, rz);
+        if (!p) continue;
+        const lit = Math.max(0.22, Math.min(1, 0.45 + 0.45 * (rx * 0.5 - rz * 0.8)));
+        putCell(p.c, p.r, p.z, tr.ch, 150 * lit, 145 * lit, 145 * lit, 0, 0, 0);
+      }
+
+      for (let i = 0; i < leaves.length; i++) {
+        const lf = leaves[i];
+        const rx = lf.x * ct - lf.z * st;
+        const rz = lf.x * st + lf.z * ct;
+        const p = projectToGrid(rx, lf.y, rz);
+        if (!p) continue;
+
+        const invN = 1 / (Math.hypot(rx, rz) + 1e-5);
+        const diffuse = Math.max(0.12, Math.min(1, 0.32 + 0.52 * (-rz * invN * 0.85 + rx * invN * 0.35)));
+        const dyTop = 1.70 - lf.y;
+        const topLight = Math.exp(-(dyTop * dyTop) / 0.65) * 0.55;
+        const lum = Math.min(1, diffuse + topLight);
+
+        const ch = lf.fresh > 0.34 ? "#" : SHADE[(lum * (SHADE.length - 1)) | 0];
+        let R = 28 * (0.45 + 0.95 * lum) + topLight * 165;
+        let G = 118 * (0.45 + 0.95 * lum) + topLight * 135;
+        let B = 132 * (0.45 + 0.95 * lum) + topLight * 55;
+        if (lf.fresh > 0) {
+          R += (255 - R) * lf.fresh;
+          G += (255 - G) * lf.fresh;
+          B += (255 - B) * lf.fresh;
+        }
+        putCell(
+          p.c, p.r, p.z, ch, R, G, B,
+          topLight * 95 + 5 * lum,
+          topLight * 75 + 18 * lum,
+          topLight * 30 + 22 * lum
+        );
+      }
+
+      for (let i = 0; i < lights.length; i++) {
+        const lg = lights[i];
+        const rx = lg.x * ct - lg.z * st;
+        const rz = lg.x * st + lg.z * ct;
+        const p = projectToGrid(rx, lg.y, rz);
+        if (!p) continue;
+        const pulse = 0.5 + 0.5 * Math.sin(t * lg.freq + lg.phase);
+        const lamp = 0.09 + 0.91 * pulse;
+        const ch = pulse > 0.55 ? "@" : "o";
+        const [cr, cg, cb] = lg.col;
+        const mul = 0.45 + 0.85 * lamp;
+        const gmul = 1.35 * lamp;
+        putCell(
+          p.c, p.r, p.z - 0.11, ch,
+          cr * mul, cg * mul, cb * mul,
+          cr * gmul, cg * gmul, cb * gmul
+        );
+      }
+
+      const starPulse = 0.5 + 0.5 * Math.sin(t * 4.0);
+      const sGlowMul = 1.1 + 0.3 * starPulse;
+      for (let i = 0; i < star.length; i++) {
+        const s = star[i];
+        const rx = s.x * ct - s.z * st;
+        const rz = s.x * st + s.z * ct;
+        const p = projectToGrid(rx, s.y, rz);
+        if (!p) continue;
+        putCell(
+          p.c, p.r, p.z - 0.12, "*",
+          255, 245, 200,
+          255 * sGlowMul, 220 * sGlowMul, 120 * sGlowMul
+        );
+      }
+
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, "#03050d");
+      bg.addColorStop(1, "#080c16");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.font = `${Math.max(8, cellH * 0.96).toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const gd = glowImg.data;
+      for (let idx = 0; idx < SIZE; idx++) {
+        const p4 = idx * 4;
+        gd[p4] = glowR[idx] > 255 ? 255 : glowR[idx];
+        gd[p4 + 1] = glowG[idx] > 255 ? 255 : glowG[idx];
+        gd[p4 + 2] = glowB[idx] > 255 ? 255 : glowB[idx];
+        gd[p4 + 3] = 255;
+
+        const ch = chars[idx];
+        if (ch === " ") continue;
+        const r = (idx / COLS) | 0;
+        const c = idx - r * COLS;
+        const R = Math.min(255, rgbR[idx]) | 0;
+        const G = Math.min(255, rgbG[idx]) | 0;
+        const B = Math.min(255, rgbB[idx]) | 0;
+        ctx.fillStyle = `rgb(${R},${G},${B})`;
+        ctx.fillText(ch, offX + (c + 0.5) * cellW, offY + (r + 0.5) * cellH);
+      }
+
+      glowCtx.putImageData(glowImg, 0, 0);
+      blur1Ctx.imageSmoothingEnabled = true;
+      blur1Ctx.clearRect(0, 0, blur1.width, blur1.height);
+      blur1Ctx.drawImage(glowC, 0, 0, blur1.width, blur1.height);
+
+      blur2Ctx.imageSmoothingEnabled = true;
+      blur2Ctx.clearRect(0, 0, blur2.width, blur2.height);
+      blur2Ctx.drawImage(blur1, 0, 0, blur2.width, blur2.height);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.imageSmoothingEnabled = true;
+
+      ctx.globalAlpha = 0.50;
+      ctx.drawImage(glowC, offX, offY, gridW, gridH);
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(blur1, offX, offY, gridW, gridH);
+      ctx.globalAlpha = 0.45;
+      ctx.drawImage(blur2, offX, offY, gridW, gridH);
+      ctx.restore();
+
+      const sp = projectToGrid(0, 1.70, 0);
+      if (sp) {
+        drawStarburst(offX + sp.c * cellW, offY + sp.r * cellH, starPulse);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
